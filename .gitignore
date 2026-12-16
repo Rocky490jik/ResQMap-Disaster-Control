@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!backend/.env.example
+__pycache__/
+*.pyc
+.venv/
+dist/
+build/
+*.log
+*firebase-adminsdk*.json
+*service-account*.json
+ner_data.db*
+.vscode/
+backend/logs/
