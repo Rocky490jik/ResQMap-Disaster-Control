@@ -48,11 +48,24 @@ def _fetch_weather_sync(lat: float, lon: float) -> dict:
 
     current = payload.get("current", {})
     hourly_payload = payload.get("hourly", {})
-    hourly_times = hourly_payload.get("time", [])[:8]
-    hourly_rain = hourly_payload.get("rain", [])[:8] or hourly_payload.get("precipitation", [])[:8]
+    all_times = hourly_payload.get("time", [])
+    all_rain = hourly_payload.get("rain", []) or hourly_payload.get("precipitation", [])
+    all_probs = hourly_payload.get("precipitation_probability", [])
+
+    # Align the 8-hour forecast window to the current local hour rather than midnight [:8].
+    current_hour_prefix = str(current.get("time") or "")[:13]
+    start_idx = 0
+    if current_hour_prefix and all_times:
+        for idx, t_val in enumerate(all_times):
+            if str(t_val)[:13] >= current_hour_prefix:
+                start_idx = idx
+                break
+
+    hourly_times = all_times[start_idx:start_idx + 8]
+    hourly_rain = all_rain[start_idx:start_idx + 8]
 
     rainfall = float(current.get("rain") or current.get("precipitation") or 0)
-    rain_probability_values = hourly_payload.get("precipitation_probability", [])[:8]
+    rain_probability_values = all_probs[start_idx:start_idx + 8] or all_probs[:8]
     rain_probability = max(rain_probability_values or [0])
 
     warning = "Normal weather conditions"

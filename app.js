@@ -55,8 +55,10 @@ const state = {
     wind: 18,
     rainProbability: 82,
     floodIndex: 71,
+    floodSource: "demo",
     warning: "Heavy rainfall likely",
     source: "demo",
+    updatedAt: null,
     hourly: [],
     affectedRoads: ["Silchar to Aizawl", "Guwahati to Shillong", "Imphal to Moreh"]
   }),
@@ -250,8 +252,10 @@ function saveState() {
     wind: state.weather.wind,
     rainProbability: state.weather.rainProbability,
     floodIndex: state.weather.floodIndex,
+    floodSource: state.weather.floodSource,
     warning: state.weather.warning,
     source: state.weather.source,
+    updatedAt: state.weather.updatedAt,
     hourly: state.weather.hourly,
     affectedRoads: state.weather.affectedRoads
   });
@@ -297,6 +301,9 @@ function setView(view) {
     setTimeout(function () { initLeafletMap("dashboardMap"); }, 150);
   } else if (view === "emergency") {
     requestLocation(false);
+  } else if (view === "weather") {
+    var wOrg = getShelterOrigin();
+    refreshEnvironmentTelemetry(wOrg.lat, wOrg.lon, wOrg.label);
   }
 }
 
@@ -514,9 +521,11 @@ function requestLocation(userInitiated) {
         if (leafletMap) updateUserLocationMarker();
         if (userInitiated) {
           refreshShelters(false);
+          refreshEnvironmentTelemetry(loc.lat, loc.lon, "Live GPS (" + loc.lat.toFixed(2) + ", " + loc.lon.toFixed(2) + ")");
           if (leafletMap) leafletMap.setView([loc.lat, loc.lon], 13);
         } else if (shouldAutoRefreshShelters(loc)) {
           refreshShelters(false);
+          refreshEnvironmentTelemetry(loc.lat, loc.lon, "Live GPS (" + loc.lat.toFixed(2) + ", " + loc.lon.toFixed(2) + ")");
         } else {
           updateSheltersUI();
         }
@@ -601,8 +610,9 @@ function renderKpis() {
 
   var tempEl = qs("#kpiTemp");
   var tempSub = qs("#kpiTempSub");
+  var locTag = typeof w.location === "string" && w.location ? w.location : state.district;
   if (tempEl) tempEl.textContent = w.temperature + "\u00B0C";
-  if (tempSub) tempSub.textContent = w.source === "open-meteo" ? "Live" : "Demo";
+  if (tempSub) tempSub.textContent = (w.source === "open-meteo" ? "Live" : "Demo") + " \u00B7 " + locTag;
 
   var rainEl = qs("#kpiRain");
   var rainSub = qs("#kpiRainSub");
@@ -617,7 +627,7 @@ function renderKpis() {
   var floodEl = qs("#kpiFlood");
   var floodSub = qs("#kpiFloodSub");
   if (floodEl) floodEl.textContent = w.floodIndex + "/100";
-  if (floodSub) floodSub.textContent = w.source === "open-meteo-flood" ? "Relative to 7-day peak" : "Demo flow indicator";
+  if (floodSub) floodSub.textContent = w.floodSource === "open-meteo-flood" ? "Relative to 7-day peak" : "Demo flow indicator";
 
   var accEl = qs("#kpiAccess");
   var accSub = qs("#kpiAccessSub");
@@ -816,9 +826,10 @@ function renderWeather() {
       '<p>' + escapeHtml(description) + '</p></div>';
   }).join("") : '<p style="color:var(--muted)">No active road-condition reports are available. This does not confirm that all roads are open.</p>';
 
+  var updatedText = w.updatedAt ? (" \u2022 Updated " + new Date(w.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })) : "";
   return '<div class="section-header">' +
-    '<div><h2>' + escapeHtml(locationName) + ' Weather</h2><p style="color:var(--muted);font-size:0.85rem">' + escapeHtml(w.warning) + ' \u2014 Source: ' + w.source + '</p></div>' +
-    '<div><span style="font-size:0.75rem;color:var(--muted);margin-right:6px">Overall risk</span>' + riskBadge(score) + '</div></div>' +
+    '<div><h2>' + escapeHtml(locationName) + ' Weather</h2><p style="color:var(--muted);font-size:0.85rem">' + escapeHtml(w.warning) + ' \u2014 Source: ' + escapeHtml(w.source) + escapeHtml(updatedText) + '</p></div>' +
+    '<div class="action-row"><span style="font-size:0.75rem;color:var(--muted);margin-right:6px">Overall risk</span>' + riskBadge(score) + '<button class="ghost-button" type="button" data-action="refresh-weather">Refresh Weather</button></div></div>' +
     '<div class="weather-strip" style="margin-top:16px">' + stripHtml + '</div>' +
     '<p style="color:var(--muted);font-size:0.78rem;margin-top:8px">River Flow Index is relative to the forecast peak discharge; it is not a flood probability.</p>' +
     '<div class="grid-2" style="margin-top:20px">' +
@@ -1118,6 +1129,12 @@ function handleViewAction(action) {
       break;
     case "refresh-global":
       refreshGlobalEvents().then(function () { render(); toast("Global data refreshed"); });
+      break;
+    case "refresh-weather":
+      var rOrg = getShelterOrigin();
+      refreshEnvironmentTelemetry(rOrg.lat, rOrg.lon, rOrg.label).then(function () {
+        toast("Weather updated for " + (state.weather.location || rOrg.label));
+      });
       break;
     case "logout":
       handleLogout();
@@ -1869,6 +1886,7 @@ function searchFallbackPlace(query) {
       state.shelterOriginMode = "search";
       if (leafletMap) leafletMap.setView([lat, lon], 12);
       refreshShelters(true);
+      refreshEnvironmentTelemetry(lat, lon, label);
     })
     .catch(function () {
       toast("Place search failed — check network or select a district fallback", "warning");
@@ -2250,6 +2268,7 @@ function attachShelterHandlers(root) {
         var dLoc = districtLocation();
         if (leafletMap) leafletMap.setView([dLoc.lat, dLoc.lon], 10);
         refreshShelters(true);
+        refreshEnvironmentTelemetry(dLoc.lat, dLoc.lon, state.district);
       } else if (act === "search-place") {
         var inp = qs("#shelterPlaceInput", root);
         searchFallbackPlace(inp ? inp.value : "");
@@ -2482,19 +2501,20 @@ async function handleShelterAdminSubmit(form) {
 }
 
 // ========== WEATHER DATA ==========
-function refreshWeather(lat, lon) {
+function refreshWeather(lat, lon, locationLabel) {
   return apiGet("/api/weather?lat=" + lat + "&lon=" + lon)
     .then(function (w) {
-      if (w.source === "open-meteo") {
-        state.weather.source = "open-meteo";
-        state.weather.location = state.district;
+      if (w && (w.source === "open-meteo" || w.source === "demo")) {
+        state.weather.source = w.source;
+        state.weather.location = locationLabel || state.district;
         state.weather.temperature = Math.round(Number(w.temperature ?? state.weather.temperature));
         state.weather.humidity = Math.round(Number(w.humidity ?? state.weather.humidity));
         state.weather.rainfall = Math.round(Number(w.rainfall ?? state.weather.rainfall));
         state.weather.wind = Math.round(Number(w.wind_speed ?? w.wind ?? state.weather.wind));
         state.weather.rainProbability = Math.round(Number(w.precipitation_probability ?? state.weather.rainProbability));
         state.weather.warning = w.warning || state.weather.warning;
-        if (w.hourly && w.hourly.length) {
+        state.weather.updatedAt = new Date().toISOString();
+        if (Array.isArray(w.hourly) && w.hourly.length) {
           state.weather.hourly = w.hourly.map(function (h) {
             return { hour: String(h.hour).padStart(2, "0"), rain: Math.round(Number(h.rain || 0)) };
           });
@@ -2502,7 +2522,22 @@ function refreshWeather(lat, lon) {
       }
       storage.set("ner:weather", state.weather);
     })
-    .catch(function () { });
+    .catch(function () {
+      state.weather.source = "demo";
+      storage.set("ner:weather", state.weather);
+    });
+}
+
+function refreshEnvironmentTelemetry(lat, lon, locationLabel) {
+  return Promise.all([
+    refreshWeather(lat, lon, locationLabel),
+    refreshFlood(lat, lon)
+  ]).then(function () {
+    var wHealth = qs("#healthWeather");
+    if (wHealth) wHealth.textContent = state.weather.source === "open-meteo" ? "Live" : "Demo";
+    runAIAnalysis();
+    refreshUiAfterBackgroundFetch();
+  });
 }
 
 // ========== GLOBAL DISASTERS (NASA EONET) ==========
@@ -2613,9 +2648,13 @@ function panToGlobalEvent(lat, lon) {
 function refreshFlood(lat, lon) {
   return apiGet("/api/flood?lat=" + lat + "&lon=" + lon)
     .then(function (f) {
-      if (f.source === "open-meteo-flood" || f.risk_score !== undefined) {
+      if (f && f.source) {
+        state.weather.floodSource = f.source;
+      }
+      if (f && (f.source === "open-meteo-flood" || f.risk_score !== undefined)) {
         state.weather.floodIndex = Math.round(Number(f.risk_score ?? state.weather.floodIndex));
       }
+      storage.set("ner:weather", state.weather);
     })
     .catch(function () { });
 }
@@ -2825,9 +2864,8 @@ function refreshUiAfterBackgroundFetch() {
 }
 
 function refreshAllData() {
-  var loc = (state.userLocation && isValidCoord(state.userLocation.lat, state.userLocation.lon))
-    ? state.userLocation
-    : districtLocation();
+  var origin = getShelterOrigin();
+  var loc = { lat: origin.lat, lon: origin.lon };
 
   apiGet("/api/health")
     .then(function (health) {
@@ -2841,14 +2879,7 @@ function refreshAllData() {
       if (apiHealth) { apiHealth.textContent = "Offline"; }
     });
 
-  refreshWeather(loc.lat, loc.lon).then(function () {
-    var wHealth = qs("#healthWeather");
-    if (wHealth) wHealth.textContent = state.weather.source === "open-meteo" ? "Live" : "Demo";
-    runAIAnalysis();
-    refreshUiAfterBackgroundFetch();
-  });
-
-  refreshFlood(loc.lat, loc.lon).then(function () { refreshUiAfterBackgroundFetch(); });
+  refreshEnvironmentTelemetry(loc.lat, loc.lon, origin.label);
 
   apiGet("/api/satellite/latest?lat=" + loc.lat + "&lon=" + loc.lon + "&days=30")
     .then(function (sat) {
